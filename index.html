@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>♻️ Smart Waste Segregator — AI Powered</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.10.0/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap');
+
+:root {
+  --bg:       #0a1628;
+  --surface:  #0f2040;
+  --card:     #132a52;
+  --border:   rgba(255,255,255,0.08);
+  --text:     #f0f6ff;
+  --muted:    #7a9cc4;
+  --green:    #22d97a;
+  --blue:     #38bdf8;
+  --orange:   #fb923c;
+  --red:      #f87171;
+  --yellow:   #fbbf24;
+  --purple:   #a78bfa;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Nunito', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+/* ── HEADER ── */
+header {
+  background: linear-gradient(135deg, #0f2040, #0a1628);
+  border-bottom: 1px solid var(--border);
+  padding: 0 28px;
+  height: 68px;
+  display: flex; align-items: center; justify-content: space-between;
+  position: sticky; top: 0; z-index: 100;
+}
+.logo { display: flex; align-items: center; gap: 12px; }
+.logo-icon {
+  width: 42px; height: 42px;
+  background: linear-gradient(135deg, var(--green), var(--blue));
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+}
+.logo-text { font-size: 20px; font-weight: 900; }
+.logo-text span {
+  background: linear-gradient(90deg, var(--green), var(--blue));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.header-right { display: flex; align-items: center; gap: 10px; }
+.ai-badge {
+  background: linear-gradient(135deg, #1a3a6b, #0f2a52);
+  border: 1px solid rgba(56,189,248,0.3);
+  color: var(--blue);
+  font-size: 11px; font-weight: 800;
+  padding: 5px 14px; border-radius: 20px;
+  letter-spacing: 1px;
+}
+.model-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 6px var(--green);
+  animation: glow 2s infinite;
+}
+@keyframes glow { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+/* ── HERO ── */
+.hero {
+  text-align: center;
+  padding: 48px 28px 32px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(34,217,122,0.08) 0%, transparent 70%);
+}
+.hero h1 {
+  font-size: 38px; font-weight: 900;
+  line-height: 1.15;
+  margin-bottom: 12px;
+}
+.hero h1 .grad {
+  background: linear-gradient(90deg, var(--green), var(--blue), var(--purple));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.hero p { font-size: 15px; color: var(--muted); font-weight: 600; max-width: 500px; margin: 0 auto 28px; }
+
+/* ── WASTE TYPES LEGEND ── */
+.legend {
+  display: flex; justify-content: center;
+  flex-wrap: wrap; gap: 10px;
+  margin-bottom: 40px;
+  padding: 0 20px;
+}
+.legend-item {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 30px;
+  padding: 8px 16px;
+  font-size: 13px; font-weight: 700;
+}
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+/* ── MAIN LAYOUT ── */
+.main {
+  display: flex;
+  gap: 24px;
+  padding: 0 28px 48px;
+  max-width: 1100px;
+  margin: 0 auto;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+/* ── CAMERA CARD ── */
+.cam-card {
+  flex: 1; min-width: 320px;
+  background: var(--card);
+  border: 2px solid var(--border);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.cam-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.cam-title { font-size: 15px; font-weight: 800; }
+.cam-status {
+  font-size: 11px; font-weight: 700;
+  padding: 4px 12px; border-radius: 20px;
+}
+.cam-status.loading { background: rgba(251,191,36,0.15); color: var(--yellow); }
+.cam-status.ready   { background: rgba(34,217,122,0.15); color: var(--green); }
+.cam-status.error   { background: rgba(248,113,113,0.15); color: var(--red); }
+
+.cam-body { position: relative; background: #000; }
+#webcam-container canvas,
+#webcam-container video {
+  width: 100% !important;
+  height: auto !important;
+  display: block;
+  border-radius: 0;
+}
+
+.cam-overlay {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: rgba(10,22,40,0.85);
+  gap: 14px;
+}
+.cam-overlay.hidden { display: none; }
+.spinner {
+  width: 44px; height: 44px;
+  border: 3px solid rgba(56,189,248,0.2);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.overlay-text { font-size: 14px; font-weight: 700; color: var(--muted); }
+
+.cam-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  display: flex; gap: 10px;
+}
+.btn-start {
+  flex: 1;
+  background: linear-gradient(135deg, var(--green), #16a34a);
+  color: #fff; border: none;
+  border-radius: 10px; padding: 12px;
+  font-family: 'Nunito', sans-serif;
+  font-size: 14px; font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(34,217,122,0.25);
+  transition: all 0.2s;
+}
+.btn-start:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(34,217,122,0.4); }
+.btn-start:disabled { background: rgba(255,255,255,0.1); box-shadow: none; cursor: not-allowed; color: var(--muted); }
+.btn-stop {
+  background: rgba(248,113,113,0.15);
+  color: var(--red); border: 1px solid rgba(248,113,113,0.3);
+  border-radius: 10px; padding: 12px 16px;
+  font-family: 'Nunito', sans-serif;
+  font-size: 14px; font-weight: 800;
+  cursor: pointer; display: none;
+  transition: all 0.2s;
+}
+.btn-stop:hover { background: rgba(248,113,113,0.25); }
+
+/* ── RESULT CARD ── */
+.result-card {
+  flex: 1; min-width: 300px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+
+/* BIG RESULT */
+.big-result {
+  background: var(--card);
+  border: 2px solid var(--border);
+  border-radius: 20px;
+  padding: 24px;
+  text-align: center;
+  min-height: 180px;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  transition: border-color 0.4s;
+  position: relative;
+  overflow: hidden;
+}
+.big-result::before {
+  content: '';
+  position: absolute; inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.big-result.active::before { opacity: 1; }
+
+.result-waiting { color: var(--muted); font-size: 14px; font-weight: 600; }
+.result-waiting .wait-icon { font-size: 40px; display: block; margin-bottom: 10px; }
+
+.result-icon { font-size: 52px; margin-bottom: 10px; display: block; }
+.result-class { font-size: 26px; font-weight: 900; margin-bottom: 4px; }
+.result-confidence {
+  font-size: 15px; font-weight: 700; color: var(--muted);
+}
+.result-tip {
+  margin-top: 12px;
+  font-size: 12px; font-weight: 700;
+  padding: 6px 14px; border-radius: 20px;
+  background: rgba(255,255,255,0.06);
+}
+
+/* BARS CARD */
+.bars-card {
+  background: var(--card);
+  border: 2px solid var(--border);
+  border-radius: 20px;
+  padding: 20px;
+}
+.bars-title {
+  font-size: 13px; font-weight: 800;
+  color: var(--muted); text-transform: uppercase;
+  letter-spacing: 1px; margin-bottom: 16px;
+}
+.bar-row {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 12px;
+}
+.bar-label {
+  font-size: 13px; font-weight: 800;
+  min-width: 90px; display: flex; align-items: center; gap: 6px;
+}
+.bar-track {
+  flex: 1; height: 20px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 10px; overflow: hidden;
+}
+.bar-fill {
+  height: 100%; border-radius: 10px;
+  transition: width 0.4s ease;
+  min-width: 0;
+}
+.bar-pct {
+  font-size: 12px; font-weight: 800;
+  min-width: 38px; text-align: right;
+  color: var(--muted);
+}
+
+/* ALERT */
+.hazard-alert {
+  display: none;
+  background: linear-gradient(135deg, rgba(248,113,113,0.15), rgba(239,68,68,0.08));
+  border: 2px solid rgba(248,113,113,0.4);
+  border-radius: 16px;
+  padding: 16px 20px;
+  animation: alertPulse 1.5s infinite;
+}
+.hazard-alert.show { display: flex; align-items: center; gap: 12px; }
+@keyframes alertPulse {
+  0%,100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.3); }
+  50%      { box-shadow: 0 0 0 8px rgba(248,113,113,0); }
+}
+.alert-icon { font-size: 28px; }
+.alert-text { font-size: 13px; font-weight: 700; color: var(--red); line-height: 1.5; }
+
+/* HOW TO USE */
+.how-section {
+  max-width: 1100px; margin: 0 auto;
+  padding: 0 28px 48px;
+}
+.how-title {
+  font-size: 20px; font-weight: 900;
+  margin-bottom: 20px;
+  color: var(--text);
+}
+.how-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+.how-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.how-num {
+  width: 30px; height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--blue), var(--purple));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 900; color: #fff;
+}
+.how-card h3 { font-size: 14px; font-weight: 800; }
+.how-card p  { font-size: 12px; color: var(--muted); font-weight: 600; line-height: 1.5; }
+
+/* FOOTER */
+footer {
+  text-align: center;
+  padding: 24px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px; font-weight: 600;
+}
+footer span {
+  background: linear-gradient(90deg, var(--green), var(--blue));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  font-weight: 800;
+}
+
+/* RESPONSIVE */
+@media (max-width: 700px) {
+  .hero h1 { font-size: 26px; }
+  .main { padding: 0 16px 36px; }
+  .how-section { padding: 0 16px 36px; }
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">♻️</div>
+    <div class="logo-text"><span>Smart Waste</span> Segregator</div>
+  </div>
+  <div class="header-right">
+    <div class="model-dot"></div>
+    <div class="ai-badge">🤖 AI POWERED</div>
+  </div>
+</header>
+
+<!-- HERO -->
+<div class="hero">
+  <h1>Identify Waste Instantly<br><span class="grad">with Real AI</span></h1>
+  <p>Point your camera at any waste item — the AI will classify it in real time using your trained model.</p>
+</div>
+
+<!-- LEGEND -->
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#22d97a"></div> 🥬 Wet Waste</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#38bdf8"></div> 📦 Dry Waste</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#a78bfa"></div> ⚡ E-Waste</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#f87171"></div> ☣️ Hazardous</div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- CAMERA -->
+  <div class="cam-card">
+    <div class="cam-header">
+      <div class="cam-title">📷 Live Camera</div>
+      <div class="cam-status loading" id="camStatus">Loading model…</div>
+    </div>
+    <div class="cam-body">
+      <div id="webcam-container"></div>
+      <div class="cam-overlay" id="camOverlay">
+        <div class="spinner"></div>
+        <div class="overlay-text" id="overlayText">Loading AI model…</div>
+      </div>
+    </div>
+    <div class="cam-footer">
+      <button class="btn-start" id="startBtn" onclick="startCam()" disabled>▶ Start Detection</button>
+      <button class="btn-stop"  id="stopBtn"  onclick="stopCam()">⏹ Stop</button>
+    </div>
+  </div>
+
+  <!-- RESULTS -->
+  <div class="result-card">
+
+    <!-- HAZARD ALERT -->
+    <div class="hazard-alert" id="hazardAlert">
+      <div class="alert-icon">🚨</div>
+      <div class="alert-text">
+        <strong>Hazardous Waste Detected!</strong><br>
+        Handle with care. Do not mix with other waste. Dispose at designated hazardous waste collection points.
+      </div>
+    </div>
+
+    <!-- BIG RESULT -->
+    <div class="big-result" id="bigResult">
+      <div class="result-waiting" id="waitingMsg">
+        <span class="wait-icon">🔍</span>
+        Start the camera to begin detecting waste
+      </div>
+      <div id="resultDisplay" style="display:none; text-align:center;">
+        <span class="result-icon" id="resultIcon">♻️</span>
+        <div class="result-class" id="resultClass">—</div>
+        <div class="result-confidence" id="resultConf">Confidence: —</div>
+        <div class="result-tip" id="resultTip"></div>
+      </div>
+    </div>
+
+    <!-- BARS -->
+    <div class="bars-card">
+      <div class="bars-title">📊 All Class Probabilities</div>
+      <div id="barsArea">
+        <div style="color:var(--muted);font-size:13px;font-weight:600;text-align:center;padding:20px 0;">
+          Detection results will appear here
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- HOW TO USE -->
+<div class="how-section">
+  <div class="how-title">🪜 How to Use</div>
+  <div class="how-grid">
+    <div class="how-card">
+      <div class="how-num">1</div>
+      <h3>Click Start</h3>
+      <p>Press the Start Detection button and allow camera access when prompted.</p>
+    </div>
+    <div class="how-card">
+      <div class="how-num">2</div>
+      <h3>Hold Waste Item</h3>
+      <p>Hold any waste item clearly in front of your camera in good lighting.</p>
+    </div>
+    <div class="how-card">
+      <div class="how-num">3</div>
+      <h3>Read the Result</h3>
+      <p>The AI instantly classifies it as Wet, Dry, E-Waste, or Hazardous.</p>
+    </div>
+    <div class="how-card">
+      <div class="how-num">4</div>
+      <h3>Dispose Correctly</h3>
+      <p>Follow the tip shown and dispose your waste in the correct bin!</p>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Built with ❤️ using <span>Teachable Machine + TensorFlow.js</span> &nbsp;|&nbsp; Smart Waste Segregator AI
+</footer>
+
+<script>
+// ── CONFIG ──────────────────────────────────────────────
+const MODEL_URL = 'https://teachablemachine.withgoogle.com/models/abA1Ih_OF/';
+
+const CLASS_CONFIG = {
+  'Dry waste':   { icon:'📦', color:'#38bdf8', tip:'Place in the Blue dry waste bin. Recyclable!',       bg:'rgba(56,189,248,0.08)'  },
+  'Wet waste':   { icon:'🥬', color:'#22d97a', tip:'Place in the Green wet waste bin. Compostable!',     bg:'rgba(34,217,122,0.08)'  },
+  'E-waste':     { icon:'⚡', color:'#a78bfa', tip:'Take to an e-waste collection centre. Never landfill!', bg:'rgba(167,139,250,0.08)' },
+  'Hazardous':   { icon:'☣️', color:'#f87171', tip:'Handle with care! Take to hazardous waste facility.', bg:'rgba(248,113,113,0.08)' },
+};
+
+function getConfig(label) {
+  for (const key of Object.keys(CLASS_CONFIG)) {
+    if (label.toLowerCase().includes(key.toLowerCase()) || key.toLowerCase().includes(label.toLowerCase())) {
+      return { key, ...CLASS_CONFIG[key] };
+    }
+  }
+  return { key: label, icon:'♻️', color:'#38bdf8', tip:'Dispose responsibly.', bg:'rgba(56,189,248,0.08)' };
+}
+
+// ── STATE ────────────────────────────────────────────────
+let model = null, webcam = null, running = false, rafId = null;
+
+// ── LOAD MODEL ───────────────────────────────────────────
+async function loadModel() {
+  try {
+    document.getElementById('overlayText').textContent = 'Loading AI model…';
+    const modelURL     = MODEL_URL + 'model.json';
+    const metadataURL  = MODEL_URL + 'metadata.json';
+    model = await tmImage.load(modelURL, metadataURL);
+    document.getElementById('camStatus').textContent  = '✅ Model ready';
+    document.getElementById('camStatus').className    = 'cam-status ready';
+    document.getElementById('startBtn').disabled      = false;
+    document.getElementById('overlayText').textContent = 'Model loaded! Click Start Detection.';
+    document.querySelector('.spinner').style.display  = 'none';
+  } catch(e) {
+    document.getElementById('camStatus').textContent = '❌ Load failed';
+    document.getElementById('camStatus').className   = 'cam-status error';
+    document.getElementById('overlayText').textContent = 'Failed to load model. Check internet connection.';
+    document.querySelector('.spinner').style.display = 'none';
+    console.error(e);
+  }
+}
+
+// ── START CAM ────────────────────────────────────────────
+async function startCam() {
+  if (!model) return;
+  try {
+    const flip = true;
+    webcam = new tmImage.Webcam(400, 400, flip);
+    await webcam.setup();
+    await webcam.play();
+    document.getElementById('webcam-container').appendChild(webcam.canvas);
+    document.getElementById('camOverlay').classList.add('hidden');
+    document.getElementById('startBtn').style.display = 'none';
+    document.getElementById('stopBtn').style.display  = 'block';
+    document.getElementById('waitingMsg').style.display   = 'none';
+    document.getElementById('resultDisplay').style.display = 'block';
+    running = true;
+    loop();
+  } catch(e) {
+    alert('Camera access denied or not available.');
+    console.error(e);
+  }
+}
+
+// ── STOP CAM ─────────────────────────────────────────────
+function stopCam() {
+  running = false;
+  if (rafId) cancelAnimationFrame(rafId);
+  if (webcam) { webcam.stop(); }
+  const container = document.getElementById('webcam-container');
+  container.innerHTML = '';
+  document.getElementById('camOverlay').classList.remove('hidden');
+  document.querySelector('.spinner').style.display = 'none';
+  document.getElementById('overlayText').textContent = 'Detection stopped. Click Start to resume.';
+  document.getElementById('startBtn').style.display = 'block';
+  document.getElementById('stopBtn').style.display  = 'none';
+  document.getElementById('hazardAlert').classList.remove('show');
+}
+
+// ── PREDICT LOOP ─────────────────────────────────────────
+async function loop() {
+  if (!running) return;
+  webcam.update();
+  await predict();
+  rafId = requestAnimationFrame(loop);
+}
+
+async function predict() {
+  const predictions = await model.predict(webcam.canvas);
+  // sort by probability
+  const sorted = [...predictions].sort((a,b) => b.probability - a.probability);
+  const top    = sorted[0];
+  const cfg    = getConfig(top.className);
+
+  // Big result
+  document.getElementById('resultIcon').textContent  = cfg.icon;
+  document.getElementById('resultClass').textContent = cfg.key;
+  document.getElementById('resultClass').style.color = cfg.color;
+  document.getElementById('resultConf').textContent  = `Confidence: ${(top.probability*100).toFixed(1)}%`;
+  document.getElementById('resultTip').textContent   = cfg.tip;
+  document.getElementById('resultTip').style.color   = cfg.color;
+
+  // Card glow
+  const bigCard = document.getElementById('bigResult');
+  bigCard.style.borderColor = cfg.color + '66';
+  bigCard.style.background  = `linear-gradient(135deg, ${cfg.bg}, var(--card))`;
+
+  // Hazard alert
+  if (cfg.key === 'Hazardous' && top.probability > 0.6) {
+    document.getElementById('hazardAlert').classList.add('show');
+  } else {
+    document.getElementById('hazardAlert').classList.remove('show');
+  }
+
+  // Bars
+  const barsArea = document.getElementById('barsArea');
+  barsArea.innerHTML = predictions.map(p => {
+    const c = getConfig(p.className);
+    const pct = (p.probability * 100).toFixed(1);
+    return `
+      <div class="bar-row">
+        <div class="bar-label">${c.icon} ${c.key || p.className}</div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${pct}%;background:${c.color}"></div>
+        </div>
+        <div class="bar-pct">${pct}%</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── INIT ─────────────────────────────────────────────────
+loadModel();
+</script>
+</body>
+</html>
